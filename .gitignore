@@ -1,0 +1,17 @@
+.venv/
+cache/
+data/*.duckdb
+__pycache__/
+CLAUDE.md
+.claude/
+NOTES.md
+data/*.duckdb.wal
+outputs/
+node_modules/
+web/dist/
+
+# secrets: never commit keys (copy .env.example and fill it in locally)
+.env
+.env.*
+!.env.example
+*.local

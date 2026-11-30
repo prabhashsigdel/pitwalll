@@ -1,0 +1,17 @@
+# Only what the Dockerfile copies matters; keep everything else (and anything private)
+# out of the build context.
+.git
+.venv
+.claude
+CLAUDE.md
+NOTES.md
+.env
+.env.*
+cache
+outputs
+tests
+**/__pycache__
+web/node_modules
+web/dist
+data/*.wal
+*.bat

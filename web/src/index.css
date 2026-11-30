@@ -1,0 +1,363 @@
+@import "tailwindcss";
+
+/* Design tokens: dark "pit wall telemetry screen" by default, light "paddock daylight" when
+   <html data-theme="light"> (the top bar toggle). Every colour used anywhere comes from here;
+   team colours (from the API) are the only other accents. */
+@theme {
+  /* Three surface steps far enough apart to read on ordinary (non-OLED) screens */
+  --color-bg: #0b0d10;
+  --color-surface: #12151b;
+  --color-inner: #0e1015;
+  --color-raised: #1a1f29; /* hover / selected rows, open menus */
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-line-strong: rgb(255 255 255 / 0.14);
+  --color-text: #e9ebee;
+  --color-muted: #aab1ba; /* 8.6:1 on surface: secondary, never grey-on-grey */
+
+  /* Signal red, used sparingly. #E10600 is ~3.9:1 on the surface: fine for lines,
+     borders and markers (>= 3:1), too dark for small text. Red TEXT uses accent-text. */
+  --color-accent: #e10600;
+  --color-accent-text: #ff4a40; /* 5.6:1 on surface */
+
+  --color-soft: #ff3b30;
+  --color-medium: #ffd12e;
+  --color-hard: #e9e9ef;
+  --color-inter: #43b02a;
+  --color-wet: #2f7de1;
+
+  --color-good: #5be38a;
+  --color-fastest: #c58cff; /* purple: fastest lap / sector of the race so far */
+  --color-bad: #ff6b66;
+  --color-warn: #ffd84d;
+
+  /* Dark label text drawn ON compound colours (stint bars). */
+  --color-ink: #07080a;
+
+  /* shadcn/ui names, mapped onto the tokens above so the primitives match the app.
+     (shadcn's bg-muted / bg-accent are rewritten to bg-inner / bg-raised in components/ui,
+     because our muted and accent mean muted TEXT and signal red.) */
+  --color-background: var(--color-bg);
+  --color-foreground: var(--color-text);
+  --color-popover: var(--color-surface);
+  --color-popover-foreground: var(--color-text);
+  --color-primary: var(--color-text);
+  --color-primary-foreground: var(--color-bg);
+  --color-muted-foreground: var(--color-muted);
+  --color-border: var(--color-line);
+  --color-input: var(--color-line-strong);
+  --color-ring: var(--color-accent-text);
+  --color-destructive: var(--color-bad);
+
+  --font-sans: "Space Grotesk Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  /* condensed display face for headlines and big read-outs (loaded in main.tsx) */
+  --font-display: var(--font-sans); /* one family everywhere; see the .font-display note below */
+
+  /* One type scale for every page, so no part shouts while another whispers: page title,
+     section title, stat read-out (cards, timing callouts), hero read-out (one per view). */
+  --text-title: 2rem;
+  --text-title--line-height: 1.15;
+  --text-section: clamp(1.5rem, 0.8vw + 1.1rem, 2rem);
+  --text-section--line-height: 0.95;
+  --text-stat: 2rem;
+  --text-stat--line-height: 1;
+  --text-stat-lg: 3rem;
+  --text-stat-lg--line-height: 1;
+
+  /* One strong ease-out for every UI transition (the built-in curves are too weak). */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --animate-pulse-soft: pulse-soft 1.4s ease-in-out infinite;
+  @keyframes pulse-soft {
+    50% {
+      opacity: 0.55;
+    }
+  }
+}
+
+/* Daylight: the same roles re-pointed. Text contrast held at the dark theme's ratios. */
+:root[data-theme="light"] {
+  --color-bg: #f2f3f5;
+  --color-surface: #ffffff;
+  --color-inner: #eceef1;
+  --color-raised: #e6e9ed;
+  --color-line: #dadee4;
+  --color-line-strong: #bfc6cf;
+  --color-text: #0c0f13;
+  --color-muted: #434a54; /* 9:1 on surface */
+  --color-accent-text: #c20500; /* 6.1:1 on surface */
+  --color-hard: #c6cbd3;
+  --color-good: #127a3b;
+  --color-fastest: #7a3dd0;
+  --color-bad: #c42620;
+  --color-warn: #946000;
+  --glow: 0; /* glows read as smudges in daylight */
+  --globe-leader: var(--color-accent);
+}
+
+@layer base {
+  html {
+    /* Everything is sized in rem, so the whole UI grows with the screen: 16px up to ~1400px
+       wide, then gently larger, 20px by ~2300px. Big monitors stop looking like a phone. */
+    font-size: clamp(100%, 0.45vw + 0.6rem, 125%);
+    /* The scrollbar's room is always kept, so a page that's briefly taller while it
+       eases in (switching tabs fast) can't make the bar pop in and shove the layout. */
+    scrollbar-gutter: stable;
+    scrollbar-color: var(--color-line-strong) transparent;
+    color-scheme: dark;
+    background: var(--color-bg);
+    --glow: 1; /* neon glows (red racing line, compound traces) at full strength in the dark */
+    --globe-leader: #fff;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+  }
+
+  body {
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums; /* numbers line up in every column */
+    overflow-x: clip; /* full-bleed sections (home hero) never add a sideways scroll */
+    -webkit-font-smoothing: antialiased;
+    min-height: 100dvh;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 2px;
+    animation: focus-ring 260ms var(--ease-out);
+  }
+  @keyframes focus-ring {
+    from {
+      outline-offset: 8px;
+      outline-color: transparent;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :focus-visible {
+      animation: none;
+    }
+  }
+
+  select {
+    font: inherit;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@layer components {
+  /* Panel: one surface step up from the page with a hairline. Depth comes from the step,
+     not from shadows, glows or corner brackets; hover only brightens the hairline. */
+  .panel {
+    position: relative;
+    border: 1px solid var(--color-line);
+    border-radius: 0.75rem;
+    background: var(--color-surface);
+    transition: border-color 150ms ease;
+  }
+  .panel:hover {
+    border-color: var(--color-line-strong);
+  }
+
+  /* Anything pressable confirms the press straight away. */
+  /* Press feedback is GSAP (motion/useInteractionFx.ts); this only eases colour changes. */
+  .pressable {
+    transition:
+      border-color 150ms ease,
+      background-color 150ms ease;
+  }
+
+  /* Tyres fitted during a red flag: diagonal stripes over the compound colour. */
+  .striped {
+    background-image: repeating-linear-gradient(
+      135deg,
+      rgb(7 8 10 / 0.55) 0 3px,
+      transparent 3px 7px
+    );
+  }
+}
+
+@layer utilities {
+  /* Telemetry numbers: monospace, fixed-width digits, no ligatures. */
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums slashed-zero;
+    font-feature-settings: "calt" 0;
+  }
+  /* Red mono kicker above page and section titles. */
+  .kicker {
+    font-size: 0.8125rem;
+    font-weight: 400;
+    color: var(--color-muted);
+  }
+  /* Small panel labels: sentence case, muted, no tracking (the Results page's voice). */
+  .label {
+    font-size: 0.8125rem;
+    font-weight: 400;
+    color: var(--color-muted);
+  }
+}
+
+
+/* Small label above titles: sentence case and muted, like every label. */
+.eyebrow {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--color-muted);
+}
+.eyebrow-tick {
+  display: flex;
+  align-items: center;
+}
+
+/* Every heading still marked .font-display (with font-bold / uppercase beside it) reads in the
+   Results page's voice: sentence case at medium weight. Unlayered on purpose, so it wins over
+   Tailwind's layered utilities without touching each of those components. */
+.font-display {
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: -0.01em;
+}
+
+/* --hud-l animates (bracket arms grow on panel hover). */
+@property --hud-l {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 12px;
+}
+
+/* Behind every page but the landing: the hero's night sky, held still. Two fields of specks
+   at different sizes, a red haze off the top right and the page colour closing in at the
+   edges. Ink specks and no haze in daylight. */
+.page-sky {
+  --speck: rgb(255 255 255 / 0.5);
+  --speck-faint: rgb(207 224 255 / 0.28);
+  --haze: rgb(225 6 0 / 0.07);
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60rem 36rem at 92% -8%, var(--haze), transparent 70%),
+    radial-gradient(1px 1px at 20% 30%, var(--speck) 50%, transparent 51%) 0 0 / 230px 190px,
+    radial-gradient(1px 1px at 70% 80%, var(--speck-faint) 50%, transparent 51%) 0 0 / 170px 150px,
+    radial-gradient(1.5px 1.5px at 45% 55%, var(--speck-faint) 50%, transparent 51%) 0 0 / 410px 330px;
+  mask-image: radial-gradient(120% 90% at 60% 30%, #000 30%, transparent 85%);
+}
+:root[data-theme="light"] .page-sky {
+  --speck: rgb(12 15 19 / 0.22);
+  --speck-faint: rgb(58 68 82 / 0.14);
+  --haze: transparent;
+}
+
+/* HUD card: corner brackets only, no full border. */
+.hud {
+  --hud-c: var(--color-line-strong);
+  --hud-l: 12px;
+  padding: 1rem 1.125rem 1.125rem;
+  background:
+    linear-gradient(var(--hud-c), var(--hud-c)) top left / var(--hud-l) 1px no-repeat,
+    linear-gradient(var(--hud-c), var(--hud-c)) top left / 1px var(--hud-l) no-repeat,
+    linear-gradient(var(--hud-c), var(--hud-c)) top right / var(--hud-l) 1px no-repeat,
+    linear-gradient(var(--hud-c), var(--hud-c)) top right / 1px var(--hud-l) no-repeat,
+    linear-gradient(var(--hud-c), var(--hud-c)) bottom left / var(--hud-l) 1px no-repeat,
+    linear-gradient(var(--hud-c), var(--hud-c)) bottom left / 1px var(--hud-l) no-repeat,
+    linear-gradient(var(--hud-c), var(--hud-c)) bottom right / var(--hud-l) 1px no-repeat,
+    linear-gradient(var(--hud-c), var(--hud-c)) bottom right / 1px var(--hud-l) no-repeat;
+}
+
+/* Countdown digits roll up into place. */
+@keyframes tick {
+  from {
+    translate: 0 70%;
+    opacity: 0;
+  }
+}
+
+/* Page entry: the page rises in, then table rows and list items cascade after it. */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+.page-in {
+  animation: page-in 450ms var(--ease-out) both;
+}
+.page-in tbody tr,
+.page-in .stagger > * {
+  animation: page-in 500ms var(--ease-out) both;
+  animation-delay: min(calc(var(--n, 0) * 35ms + 120ms), 700ms);
+}
+.page-in :is(tbody tr, .stagger > *):nth-child(1) { --n: 0; }
+.page-in :is(tbody tr, .stagger > *):nth-child(2) { --n: 1; }
+.page-in :is(tbody tr, .stagger > *):nth-child(3) { --n: 2; }
+.page-in :is(tbody tr, .stagger > *):nth-child(4) { --n: 3; }
+.page-in :is(tbody tr, .stagger > *):nth-child(5) { --n: 4; }
+.page-in :is(tbody tr, .stagger > *):nth-child(6) { --n: 5; }
+.page-in :is(tbody tr, .stagger > *):nth-child(7) { --n: 6; }
+.page-in :is(tbody tr, .stagger > *):nth-child(8) { --n: 7; }
+.page-in :is(tbody tr, .stagger > *):nth-child(9) { --n: 8; }
+.page-in :is(tbody tr, .stagger > *):nth-child(10) { --n: 9; }
+.page-in :is(tbody tr, .stagger > *):nth-child(11) { --n: 10; }
+.page-in :is(tbody tr, .stagger > *):nth-child(12) { --n: 11; }
+.page-in :is(tbody tr, .stagger > *):nth-child(n + 13) { --n: 12; }
+
+/* Table rows light up under the pointer. */
+tbody tr {
+  transition:
+    background-color 180ms ease,
+    box-shadow 180ms ease;
+}
+/* Rows light up under the pointer, with a red marker on the leading edge. */
+tbody tr:hover {
+  background-color: var(--color-raised);
+  box-shadow: inset 2px 0 0 var(--color-accent);
+}
+
+/* Reduced motion: no movement, keep quick colour feedback. GSAP effects check the same
+   media query themselves (src/motion/useReducedMotion.ts). */
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse-soft,
+  .page-in,
+  .page-in * {
+    animation: none !important;
+  }
+}
+
+/* Race to race: the new race fades up in place (the wheel beside it stays put). */
+@keyframes race-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+.race-in {
+  animation: race-in 360ms var(--ease-out) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .race-in {
+    animation: none;
+  }
+}
+
+/* A track outline drawing itself in (outlines use pathLength 1). */
+@keyframes track-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.track-draw path {
+  stroke-dasharray: 1;
+  animation: track-draw 1.6s var(--ease-out) 0.2s both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .track-draw path {
+    animation: none;
+  }
+}

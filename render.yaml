@@ -1,0 +1,10 @@
+# Render blueprint for PITWALL (see DEPLOY.md, "Render"). Render builds the Dockerfile from
+# this repo on its own servers. The repo must contain data/f1.duckdb for that build.
+services:
+  - type: web
+    name: pitwall
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/meta
+    autoDeploy: true # every push to main redeploys
