@@ -5,6 +5,9 @@ actually decided each race: tyre wear, pit stop battles, time lost in traffic, s
 luck. It also lets you replay a race lap by lap, try other strategies in a simulator and
 see race forecasts before the weekend.
 
+**Live site: [pitwall-kgtw.onrender.com](https://pitwall-kgtw.onrender.com/)**
+(free hosting: the first visit after a quiet spell can take up to a minute to wake it).
+
 Unofficial fan project. Not associated with Formula 1 or the FIA.
 
 ## What's in it
