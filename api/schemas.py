@@ -289,17 +289,22 @@ class Replay(BaseModel):
 
 
 # --- /api/sim/whatif ----------------------------------------------------------------
+DRIVER_CODE = r"^[A-Za-z]{3}$"  # VER, HAM, ...
+MAX_STINTS = 6  # a plan with more stops than this isn't a race strategy
+MAX_STINT_LAPS = 100
+
+
 class StintIn(BaseModel):
-    compound: str = Field(description="SOFT / MEDIUM / HARD (or S / M / H)")
-    laps: int
+    compound: str = Field(max_length=12, description="SOFT / MEDIUM / HARD (or S / M / H)")
+    laps: int = Field(ge=1, le=MAX_STINT_LAPS)
 
 
 class WhatIfRequest(BaseModel):
-    round: int
-    driver: str
-    stints: list[StintIn]
+    round: int = Field(ge=1, le=99)
+    driver: str = Field(pattern=DRIVER_CODE, description="three-letter code, e.g. VER")
+    stints: list[StintIn] = Field(min_length=1, max_length=MAX_STINTS)
     red_flag_change: bool = True
-    red_flag_compound: str | None = None
+    red_flag_compound: str | None = Field(default=None, max_length=12)
 
 
 class PlanStint(BaseModel):

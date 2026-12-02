@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT / "src"))  # reuse the pipeline code (queries, sim, 
 
 import duckdb  # noqa: E402
 import pandas as pd  # noqa: E402
-from fastapi import FastAPI, HTTPException, Query, Request  # noqa: E402
+from fastapi import FastAPI, HTTPException, Path, Query, Request  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
@@ -36,7 +36,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 import queries  # noqa: E402
 import sim  # noqa: E402
 import traffic as traffic_mod  # noqa: E402
-from api import cache, practice, race, safety, schemas, season, whatif  # noqa: E402
+from api import cache, practice, race, safety, schemas, season, security, whatif  # noqa: E402
 from api import safety_schemas, season_schemas  # noqa: E402
 from api import prediction_schemas, predictions  # noqa: E402
 
@@ -49,6 +49,9 @@ app = FastAPI(title="PITWALL API", version="1.0",
               openapi_url=None if HIDE_DOCS else "/openapi.json")
 # the dev server always; a deployed site is same-origin, so it needs nothing here
 ORIGINS = ["http://localhost:5173", *filter(None, (o.strip() for o in os.environ.get("PITWALL_CORS_ORIGINS", "").split(",")))]
+# Guard first, CORS last: Starlette runs the last-added middleware outermost, so even a 429 or
+# 413 from the guard still carries CORS headers and the dev site can read its message.
+app.add_middleware(security.Guard, csp=security.content_security_policy(ROOT / "web" / "dist" / "index.html"))
 app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", "POST"], allow_headers=["*"])
 
 
@@ -80,9 +83,9 @@ async def bad_input(_: Request, exc: RequestValidationError) -> JSONResponse:
 
 @app.exception_handler(Exception)
 async def unexpected(_: Request, exc: Exception) -> JSONResponse:
-    log.exception("unexpected error")
+    log.exception("unexpected error")  # the details go to the server log, never to the visitor
     return JSONResponse(status_code=500, content={
-        "detail": "Something went wrong on the server. The api.bat window has the details."})
+        "detail": "Something went wrong on the server. Try again in a moment."})
 
 
 # ---------------------------------------------------------------------------
@@ -176,14 +179,21 @@ def race_battles(rnd: int,
 
 
 @app.get("/api/races/{rnd}/traffic", response_model=schemas.Traffic)
-def race_traffic(rnd: int, driver: str = Query(..., description="e.g. HAM"),
-                 blocker: str | None = Query(None, description="only laps directly behind this car")
+def race_traffic(rnd: int, driver: str = Query(..., pattern=schemas.DRIVER_CODE, description="e.g. HAM"),
+                 blocker: str | None = Query(None, pattern=schemas.DRIVER_CODE,
+                                             description="only laps directly behind this car")
                  ) -> schemas.Traffic:
     """Time a driver lost stuck behind other cars (src/traffic.py)."""
-    race_row(cache.tables(), rnd)
-    blocker = blocker.strip().upper() if blocker and blocker.strip() else None
+    t = cache.tables()
+    race_row(t, rnd)
+    code = driver.upper()
+    blocker = blocker.upper() if blocker else None
+    known = set(race.race_laps(t, rnd)["driver"])
+    for c in filter(None, (code, blocker)):
+        if c not in known:
+            raise HTTPException(422, f"{c} has no laps in round {rnd}.")
     try:
-        tr = queries.traffic(cache.models(), rnd, driver.strip().upper(), blocker)
+        tr = queries.traffic(cache.models(), rnd, code, blocker, t["laps"])
     except traffic_mod.TrafficError as exc:
         raise HTTPException(422, str(exc)) from exc
     return race.traffic(tr)
@@ -198,13 +208,13 @@ def sim_options(rnd: int) -> schemas.SimOptions:
 
 
 @app.get("/api/sim/best/{rnd}/{driver}", response_model=schemas.BestPlan)
-def sim_best(rnd: int, driver: str) -> schemas.BestPlan:
+def sim_best(rnd: int, driver: str = Path(..., pattern=schemas.DRIVER_CODE)) -> schemas.BestPlan:
     """The fastest strategy the race model finds for a driver (src/strategy_search.py)."""
     t = cache.tables()
     race_row(t, rnd)
-    code = driver.strip().upper()
-    if not code.isalpha() or len(code) != 3:
-        raise HTTPException(422, "Driver must be a three-letter code, e.g. VER.")
+    code = driver.upper()
+    if code not in set(race.race_laps(t, rnd)["driver"]):
+        raise HTTPException(422, f"{code} has no laps in round {rnd}.")
     e = race.effects_row(t, rnd)
     if e is None or not bool(e["is_reliable"]):
         raise HTTPException(422, f"Round {rnd} has no reliable race model, so there's no best strategy to find.")
@@ -223,7 +233,7 @@ def sim_whatif(req: schemas.WhatIfRequest) -> schemas.WhatIf:
     race_row(t, req.round)
     try:
         driver, plan, red_comp = whatif.check(t, req)
-        r = queries.run_whatif(cache.models(), req.round, driver, plan, req.red_flag_change, red_comp)
+        r = queries.run_whatif(cache.models(), req.round, driver, plan, req.red_flag_change, red_comp, t["laps"])
     except (whatif.Refused, sim.WhatIfError) as exc:
         raise HTTPException(422, str(exc)) from exc
     return whatif.response(r, t, cache.team_colors())

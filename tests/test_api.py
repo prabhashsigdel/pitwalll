@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import queries  # noqa: E402
 import traffic as traffic_mod  # noqa: E402
-from api import cache  # noqa: E402
+from api import cache, security  # noqa: E402
 from api.main import app  # noqa: E402
 
 ROUNDS = [11, 19]
@@ -29,6 +29,7 @@ LETTER = {"SOFT": "S", "MEDIUM": "M", "HARD": "H", "INTERMEDIATE": "I", "WET": "
 
 @pytest.fixture(scope="module")
 def client() -> TestClient:
+    security.LIMITER.enabled = False  # the suite runs far more simulations than a visitor would
     return TestClient(app)
 
 
@@ -336,7 +337,9 @@ def test_best_plan_is_what_the_whatif_says(client, rnd):
 def test_best_plan_refusals_are_readable(client):
     assert client.get("/api/sim/best/16/HAM").status_code == 422  # unreliable race
     r = client.get("/api/sim/best/11/H4M")
-    assert r.status_code == 422 and "three-letter" in r.json()["detail"]
+    assert r.status_code == 422 and "driver" in r.json()["detail"]
+    r = client.get("/api/sim/best/11/ZZZ")  # well formed, but not in the race: refused before any search
+    assert r.status_code == 422 and "ZZZ has no laps" in r.json()["detail"]
 
 
 def test_bad_body_is_readable_422(client):
@@ -597,3 +600,74 @@ def test_prediction_watch_lines_match_the_table(client):
                 if w["kind"] == "longshot":
                     shown = f"starting P{d['grid']:.0f}" if d["grid_known"] else f"average grid of {d['grid']:.1f}"
                     assert shown in w["text"], (w, d["grid"])
+
+
+# ---------------------------------------------------------------------------
+# request guards and security headers (api/security.py)
+# ---------------------------------------------------------------------------
+PLAN = {"round": 11, "driver": "HAM", "stints": [
+    {"compound": "MEDIUM", "laps": 25}, {"compound": "HARD", "laps": 25}, {"compound": "SOFT", "laps": 20}]}
+
+
+@pytest.mark.parametrize("body", [
+    {**PLAN, "driver": "H" * 300},                                   # oversized code
+    {**PLAN, "stints": [{"compound": "S", "laps": 1}] * 50},         # far too many stints
+    {**PLAN, "stints": [{"compound": "S", "laps": 10_000}]},         # absurd stint
+    {**PLAN, "round": -1},
+])
+def test_whatif_rejects_malformed_plans_up_front(client, body):
+    r = client.post("/api/sim/whatif", json=body)
+    assert r.status_code == 422
+    assert len(r.json()["detail"]) < 300  # never echoes a huge input back
+
+
+def test_whatif_wrong_distance_is_refused_without_simulating(client, monkeypatch):
+    def boom(*_a, **_k):
+        raise AssertionError("simulated a plan that can't run")
+    monkeypatch.setattr("api.main.queries.run_whatif", boom)
+    r = client.post("/api/sim/whatif", json={**PLAN, "stints": [{"compound": "M", "laps": 10}, {"compound": "H", "laps": 10}]})
+    assert r.status_code == 422 and "add up to 20 laps" in r.json()["detail"]
+
+
+def test_traffic_driver_codes_are_validated(client):
+    assert client.get("/api/races/11/traffic?driver=" + "A" * 300).status_code == 422
+    r = client.get("/api/races/11/traffic?driver=ZZZ")
+    assert r.status_code == 422 and "ZZZ has no laps" in r.json()["detail"]
+
+
+def test_oversized_body_is_413(client):
+    r = client.post("/api/sim/whatif", content=b"{" + b" " * (security.MAX_BODY_BYTES + 10) + b"}",
+                    headers={"content-type": "application/json"})
+    assert r.status_code == 413
+
+
+def test_heavy_endpoints_are_rate_limited(client, monkeypatch):
+    monkeypatch.setattr(security, "LIMITER", security.RateLimiter(burst=3, refill_per_s=0.001))
+    codes = [client.get("/api/sim/best/11/ZZZ").status_code for _ in range(5)]
+    assert codes[:3] == [422, 422, 422] and codes[3:] == [429, 429]
+    assert client.get("/api/meta").status_code == 200  # cheap endpoints aren't limited
+    r = client.get("/api/sim/best/11/ZZZ", headers={"cf-connecting-ip": "203.0.113.9"})
+    assert r.status_code == 422  # another visitor has their own allowance
+
+
+def test_rate_limiter_refills():
+    lim = security.RateLimiter(burst=2, refill_per_s=1.0)
+    assert lim.allow("a", now=0) and lim.allow("a", now=0) and not lim.allow("a", now=0)
+    assert lim.allow("a", now=1.5)
+
+
+def test_security_headers(client):
+    r = client.get("/api/meta")
+    for h in ("strict-transport-security", "x-content-type-options", "x-frame-options", "referrer-policy"):
+        assert h in r.headers
+    assert "content-security-policy" not in r.headers  # JSON needs none
+
+
+def test_pages_get_a_csp_that_allows_the_theme_script(client):
+    index = security.Path(__file__).resolve().parents[1] / "web" / "dist" / "index.html"
+    if not index.is_file():
+        pytest.skip("web/dist not built")
+    r = client.get("/race/21")
+    csp = r.headers["content-security-policy"]
+    assert "frame-ancestors 'none'" in csp and "'unsafe-eval'" not in csp
+    assert "'sha256-" in csp  # the inline theme snippet is allowed by its hash, nothing else inline

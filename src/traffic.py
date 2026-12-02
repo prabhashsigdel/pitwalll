@@ -95,12 +95,14 @@ def finishing_impact(fin: pd.DataFrame, driver: str, saved: float) -> dict:
 
 
 def traffic_cost(round: int, driver: str, blocker: str | None = None, laps: list[int] | None = None,
-                 *, season: int = sim.SEASON, con=None, models: dict | None = None) -> dict:
+                 *, season: int = sim.SEASON, con=None, models: dict | None = None,
+                 season_laps: pd.DataFrame | None = None) -> dict:
     """Time `driver` lost in traffic in `round`.
 
     blocker: only laps where this car was directly ahead (None = any car).
     laps:    use exactly these laps instead of detecting traffic.
     con / models: optional, to reuse an open read-only connection and fitted models.
+    season_laps: optional, sim.LAPS_SQL's result for the season when the caller holds it.
     """
     own = con is None
     if own:
@@ -112,7 +114,7 @@ def traffic_cost(round: int, driver: str, blocker: str | None = None, laps: list
             raise TrafficError(f"No race model for round {round}.")
         if f"driver_{driver}" not in m.p.index:
             raise TrafficError(f"{driver} has too few clean laps in round {round} for a clean air baseline.")
-        race = con.execute(sim.LAPS_SQL, [season]).df()
+        race = season_laps if season_laps is not None else con.execute(sim.LAPS_SQL, [season]).df()
         race = race[race["round"] == round]
         info = con.execute(AHEAD_SQL, [season, round, season, round]).df()
         try:

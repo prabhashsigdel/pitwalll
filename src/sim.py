@@ -452,17 +452,20 @@ def apply_red_flag_change(wi: list[tuple], d: pd.DataFrame,
 
 
 def run_whatif(con, models: dict, rnd: int, driver: str, stints,
-               red_flag_change: bool = True, red_flag_compound: str | None = None) -> dict:
+               red_flag_change: bool = True, red_flag_compound: str | None = None,
+               season_laps: pd.DataFrame | None = None) -> dict:
     """Run one what-if and return the result (no printing).
 
     stints: "M:20,H:50" or [("MEDIUM", 20), ("HARD", 50)].
     red_flag_change: in a red flag race, take the free tyre change during the red flag
     (as the real drivers could), onto a fresh set of red_flag_compound (None = same compound).
+    season_laps: LAPS_SQL's result for the season, when the caller already holds it (the API
+    keeps it in memory, so a what-if doesn't re-read the whole season from disk).
     Raises WhatIfError if the strategy breaks a rule or the race has no model."""
     m = models.get(rnd)
     if m is None:
         raise WhatIfError(f"No model for round {rnd}.")
-    laps = con.execute(LAPS_SQL, [SEASON]).df()
+    laps = season_laps if season_laps is not None else con.execute(LAPS_SQL, [SEASON]).df()
     laps = laps[laps["round"] == rnd]
     d = laps[laps["driver"] == driver].sort_values("lap_number")
     if d.empty:

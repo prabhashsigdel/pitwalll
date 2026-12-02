@@ -30,11 +30,11 @@ RESCORE_RED = 8  # red flag races: plans re-run through sim.run_whatif
 class Context:
     """Everything one driver's plans are priced against, loaded once."""
 
-    def __init__(self, con, models: dict, rnd: int, driver: str):
+    def __init__(self, con, models: dict, rnd: int, driver: str, season_laps: pd.DataFrame | None = None):
         m = models.get(rnd)
         if m is None:
             raise sim.WhatIfError(f"No model for round {rnd}.")
-        laps = con.execute(sim.LAPS_SQL, [SEASON]).df()
+        laps = season_laps if season_laps is not None else con.execute(sim.LAPS_SQL, [SEASON]).df()
         laps = laps[laps["round"] == rnd]
         d = laps[laps["driver"] == driver].sort_values("lap_number")
         if d.empty:
@@ -123,9 +123,10 @@ def _best(ctx: Context, plans) -> list[tuple[float, list[tuple[str, int]]]]:
     return sorted(scored, key=lambda x: x[0])
 
 
-def best_plan(con, models: dict, rnd: int, driver: str) -> dict:
-    """{"plan": [(compound, laps)], "delta": s vs the real strategy, "tried": n plans}."""
-    ctx = Context(con, models, rnd, driver)
+def best_plan(con, models: dict, rnd: int, driver: str, season_laps: pd.DataFrame | None = None) -> dict:
+    """{"plan": [(compound, laps)], "delta": s vs the real strategy, "tried": n plans}.
+    season_laps: LAPS_SQL's result, when the caller already holds it."""
+    ctx = Context(con, models, rnd, driver, season_laps)
     one = _best(ctx, one_stops(ctx))
     coarse = _best(ctx, two_stops(ctx, COARSE_STEP))
     seeds = [(p[0][1], p[0][1] + p[1][1]) for _, p in coarse[:KEEP_FOR_REFINE]]
@@ -143,7 +144,7 @@ def best_plan(con, models: dict, rnd: int, driver: str) -> dict:
     rescored = []
     for _, plan in every[:RESCORE_RED]:
         try:
-            rescored.append((sim.run_whatif(con, models, rnd, driver, plan)["delta"], plan))
+            rescored.append((sim.run_whatif(con, models, rnd, driver, plan, season_laps=season_laps)["delta"], plan))
         except sim.WhatIfError:
             continue
     if not rescored:

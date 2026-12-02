@@ -37,7 +37,7 @@ def best_plan(rnd: int, driver: str) -> dict:
     state = _fresh()
     key = (rnd, driver)
     if key not in state["best"]:
-        found = queries.best_plan(state["models"], rnd, driver)  # outside the lock: it's slow
+        found = queries.best_plan(state["models"], rnd, driver, state["tables"]["laps"])  # outside the lock: it's slow
         with _lock:
             state["best"][key] = found
     return state["best"][key]

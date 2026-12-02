@@ -36,9 +36,19 @@ def check(t: dict, req: schemas.WhatIfRequest) -> tuple[str, list[tuple[str, int
                       "so the strategy simulator is switched off for it.")
     if not req.stints:
         raise Refused("Add at least one stint.")
+    driver = req.driver.strip().upper()
+    # the cheap checks first, against the laps already in memory, so a request that can't
+    # run never costs a simulation
+    laps = race_laps(t, req.round)
+    ran = int((laps["driver"] == driver).sum()) if not laps.empty else 0
+    if ran == 0:
+        raise Refused(f"{driver} has no laps in round {req.round}.")
+    planned = sum(s.laps for s in req.stints)
+    if planned != ran:
+        raise Refused(f"Stints add up to {planned} laps; {driver} ran {ran}.")
     plan = [(compound(s.compound), s.laps) for s in req.stints]
     red_comp = compound(req.red_flag_compound) if req.red_flag_compound else None
-    return req.driver.strip().upper(), plan, red_comp
+    return driver, plan, red_comp
 
 
 def plan_rows(plan) -> list[schemas.PlanStint]:

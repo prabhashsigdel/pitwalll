@@ -133,24 +133,27 @@ def load_models() -> dict:
 
 
 def run_whatif(models: dict, rnd: int, driver: str, plan: list[tuple[str, int]],
-               red_flag_change: bool = True, red_flag_compound: str | None = None) -> dict:
+               red_flag_change: bool = True, red_flag_compound: str | None = None,
+               season_laps: pd.DataFrame | None = None) -> dict:
     """sim.run_whatif with its own short read-only connection.
     Raises sim.WhatIfError on rule breaks (readable message)."""
     with read_only() as con:
-        return sim.run_whatif(con, models, rnd, driver, plan, red_flag_change, red_flag_compound)
+        return sim.run_whatif(con, models, rnd, driver, plan, red_flag_change, red_flag_compound,
+                              season_laps=season_laps)
 
 
-def best_plan(models: dict, rnd: int, driver: str) -> dict:
+def best_plan(models: dict, rnd: int, driver: str, season_laps: pd.DataFrame | None = None) -> dict:
     """strategy_search.best_plan with its own short read-only connection.
     Raises sim.WhatIfError when the driver can't be simulated."""
     with read_only() as con:
-        return strategy_search.best_plan(con, models, rnd, driver)
+        return strategy_search.best_plan(con, models, rnd, driver, season_laps)
 
 
-def traffic(models: dict, rnd: int, driver: str, blocker: str | None) -> dict:
+def traffic(models: dict, rnd: int, driver: str, blocker: str | None,
+            season_laps: pd.DataFrame | None = None) -> dict:
     """Time lost in traffic (traffic.traffic_cost). Raises traffic.TrafficError."""
     with read_only() as con:
-        return traffic_mod.traffic_cost(rnd, driver, blocker, con=con, models=models)
+        return traffic_mod.traffic_cost(rnd, driver, blocker, con=con, models=models, season_laps=season_laps)
 
 
 def season_rows(df: pd.DataFrame) -> pd.DataFrame:
