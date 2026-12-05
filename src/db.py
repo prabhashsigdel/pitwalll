@@ -34,7 +34,22 @@ CREATE TABLE IF NOT EXISTS practice_laps (
     s1            DOUBLE,
     s2            DOUBLE,
     s3            DOUBLE,
-    wet           BOOLEAN     -- it rained at some point in the session
+    wet           BOOLEAN     -- wet tyres used, or rain in >= 10% of weather samples
+);
+
+-- Practice weather (src/practice.py): every sample, about one a minute.
+CREATE TABLE IF NOT EXISTS practice_weather (
+    season          INTEGER NOT NULL,
+    round           INTEGER NOT NULL,
+    session         VARCHAR,    -- 'Practice 1' .. 'Practice 3'
+    session_time_s  DOUBLE,     -- seconds into the session
+    air_temp        DOUBLE,
+    track_temp      DOUBLE,
+    humidity        DOUBLE,
+    pressure        DOUBLE,
+    rainfall        BOOLEAN,
+    wind_speed      DOUBLE,
+    wind_direction  DOUBLE
 );
 
 CREATE TABLE IF NOT EXISTS races (

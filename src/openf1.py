@@ -162,6 +162,23 @@ def practice_laps(keys: dict[str, int]) -> tuple[list[str], pd.DataFrame]:
     return names, (pd.concat(frames, ignore_index=True) if frames else pd.DataFrame())
 
 
+def practice_weather(keys: dict[str, int]) -> pd.DataFrame:
+    """Every weather sample of the practice sessions among keys; session_time_s is counted
+    from the session's first sample (OpenF1 samples about once a minute)."""
+    frames = []
+    for name in PRACTICE:
+        rows = pd.DataFrame(get(f"weather?session_key={keys[name]}")) if name in keys else pd.DataFrame()
+        if rows.empty:
+            continue
+        t = pd.to_datetime(rows["date"], utc=True, format="ISO8601")
+        frames.append(pd.DataFrame({
+            "session": name, "session_time_s": (t - t.min()).dt.total_seconds().round(1),
+            "air_temp": rows["air_temperature"], "track_temp": rows["track_temperature"],
+            "humidity": rows["humidity"], "pressure": rows["pressure"], "rainfall": rows["rainfall"].astype(bool),
+            "wind_speed": rows["wind_speed"], "wind_direction": rows["wind_direction"]}))
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+
 def quali_result(key: int) -> pd.DataFrame:
     """driver, team, position, best_s (best lap of the furthest part reached) for qualifying."""
     res = pd.DataFrame(get(f"session_result?session_key={key}"))
