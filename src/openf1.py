@@ -30,6 +30,17 @@ DELETED_RE = re.compile(r"CAR (\d+) .*TIME ([\d:.]+) .*DELETED")
 # anchored: "CHEQUERED FLAG" and stewards' notes ("... RED FLAG INFRINGEMENT") must not match
 NEUTRAL_RE = re.compile(r"^(?:RED FLAG|SAFETY CAR DEPLOYED|VSC DEPLOYED|VIRTUAL SAFETY CAR DEPLOYED)")
 CLEAR_RE = re.compile(r"^(?:GREEN LIGHT|SAFETY CAR IN THIS LAP|VSC ENDING|VIRTUAL SAFETY CAR ENDING|TRACK CLEAR)")
+WET_COMPOUNDS = {"INTERMEDIATE", "WET"}
+WET_RAIN_SHARE = 0.10  # share of weather samples with rain before a slick session counts as wet
+
+
+def session_is_wet(rainfall, compounds) -> bool:
+    """Wet if anyone ran wet tyres, or rain showed in a real share of the weather samples:
+    the feed sometimes flags one stray sample (Abu Dhabi 2026 FP2: 1 of 84, all on slicks)."""
+    if any(c in WET_COMPOUNDS for c in compounds):
+        return True
+    flags = [bool(r) for r in rainfall]
+    return bool(flags) and sum(flags) / len(flags) >= WET_RAIN_SHARE
 
 
 @functools.lru_cache(maxsize=None)  # one run asks for the same session more than once
@@ -133,7 +144,7 @@ def _session_laps(key: int, name: str) -> pd.DataFrame:
     out["stint_lap"] = out["lap_number"] - out.groupby(["driver_number", "stint_number"])["lap_number"].transform("min")
     out = out.merge(drivers, on="driver_number", how="left")
     return out.assign(driver=out["name_acronym"], team=out["team_name"], session=name,
-                      wet=any(w.get("rainfall") for w in weather))[
+                      wet=session_is_wet([w.get("rainfall") for w in weather], out["compound"]))[
         ["driver", "team", "compound", "stint_number", "tyre_age", "stint_lap", "lap_duration", "session", "wet",
          "lap_number", "s1", "s2", "s3"]]
 

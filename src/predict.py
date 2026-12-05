@@ -32,6 +32,7 @@ import pandas as pd
 import statsmodels.formula.api as smf
 
 import db
+import openf1
 from predict_report import write_report
 
 SEASON = 2026
@@ -105,7 +106,8 @@ def load_practice(rnd: int) -> tuple[str, str, list[str], pd.DataFrame]:
             driver=d["Driver"], team=d["Team"], compound=d["Compound"], stint_number=d["Stint"],
             tyre_age=d["TyreLife"], session=name,
             stint_lap=d["LapNumber"] - d.groupby(["Driver", "Stint"])["LapNumber"].transform("min"),
-            wet=bool(s.weather_data["Rainfall"].any()) if s.weather_data is not None else False,
+            wet=openf1.session_is_wet([] if s.weather_data is None else s.weather_data["Rainfall"],
+                                      d["Compound"]),
         )
         frames.append(d[["driver", "team", "compound", "stint_number", "tyre_age", "stint_lap",
                          "lap_duration", "session", "wet"]])

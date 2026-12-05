@@ -89,3 +89,15 @@ def test_score_counts_favourite_podium_and_finish_error():
     assert sc.favourite == "AAA" and sc.favourite_won
     assert sc.podium_hits == 2  # predicted AAA, BBB, CCC; podium AAA, BBB, DDD
     assert sc.mae == (0.5 + 0.0 + 1.0) / 3
+
+
+def test_one_stray_rain_reading_does_not_make_a_slick_session_wet():
+    # Abu Dhabi 2026 FP2: 1 of 84 weather samples flagged rain, everyone on slicks
+    assert not openf1.session_is_wet([False] * 83 + [True], ["SOFT", "MEDIUM", "HARD"])
+
+
+def test_session_is_wet_when_rain_persists_or_wet_tyres_are_used():
+    assert openf1.session_is_wet([False] * 8 + [True] * 2, ["SOFT"])
+    assert openf1.session_is_wet([False] * 84, ["SOFT", "INTERMEDIATE"])
+    assert openf1.session_is_wet([], ["WET"])
+    assert not openf1.session_is_wet([], ["SOFT", None])
