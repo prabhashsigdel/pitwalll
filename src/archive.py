@@ -42,8 +42,9 @@ def tidy(df: pd.DataFrame | None) -> pd.DataFrame:
         name = str(col)
         if pd.api.types.is_timedelta64_dtype(s):
             out[f"{name}_s"] = s.dt.total_seconds()
-        elif s.dtype == object:
-            out[name] = s.map(lambda v: None if v is None or (isinstance(v, float) and pd.isna(v)) else str(v))
+        elif s.dtype == object:  # pandas' string dtype stays VARCHAR even when every value is missing
+            out[name] = s.map(lambda v: None if v is None or (isinstance(v, float) and pd.isna(v)) else str(v)
+                              ).astype("string")
         else:
             out[name] = s
     return pd.DataFrame(out).reset_index(drop=True)
@@ -76,6 +77,15 @@ def collect(session) -> dict[str, pd.DataFrame]:
     }
 
 
+def add_new_columns(con: duckdb.DuckDBPyConnection, table: str, rows: pd.DataFrame) -> None:
+    """Add the columns rows has that table doesn't (FastF1 adds fields between sessions)."""
+    have = {r[0] for r in con.execute("SELECT column_name FROM information_schema.columns WHERE table_name = ?",
+                                      [table]).fetchall()}
+    for col, dtype, *_ in con.execute("DESCRIBE SELECT * FROM rows").fetchall():
+        if col not in have:
+            con.execute(f'ALTER TABLE {table} ADD COLUMN "{col}" {"VARCHAR" if dtype == "NULL" else dtype}')
+
+
 def store(con: duckdb.DuckDBPyConnection, rnd: int, name: str, tables: dict[str, pd.DataFrame]) -> None:
     """Replace one session's rows in every table, all in one transaction."""
     con.execute("""CREATE TABLE IF NOT EXISTS raw_sessions (season INTEGER, round INTEGER, session VARCHAR,
@@ -92,6 +102,7 @@ def store(con: duckdb.DuckDBPyConnection, rnd: int, name: str, tables: dict[str,
                 continue
             rows = df.assign(season=SEASON, round=rnd, session=name)
             if exists:
+                add_new_columns(con, table, rows)
                 con.execute(f"INSERT INTO {table} BY NAME SELECT * FROM rows")
             else:
                 con.execute(f"CREATE TABLE {table} AS SELECT * FROM rows")
@@ -162,7 +173,12 @@ def main() -> int:
                 failed += 1
                 print(f"R{rnd:02d} {name}: no data yet", flush=True)
                 continue
-            store(con, rnd, name, tables)
+            try:
+                store(con, rnd, name, tables)
+            except duckdb.Error as exc:  # one session's odd data must not stop the season
+                failed += 1
+                print(f"R{rnd:02d} {name}: STORE FAILED, {type(exc).__name__}: {exc}", flush=True)
+                continue
             print(f"R{rnd:02d} {name}: laps {len(tables['raw_laps'])}, car {len(tables['raw_car_data'])}, "
                   f"pos {len(tables['raw_position'])}", flush=True)
     finally:
